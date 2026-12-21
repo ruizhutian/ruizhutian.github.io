@@ -404,9 +404,9 @@ const profile = {
       [
         "item",
         "国家级大学生创新训练项目|National Undergraduate Innovation Training Program",
-        "隧道表观病害智能巡检机器人|Robotic inspection of tunnel lining defects",
+        "隧道表观病害智能巡检机器人（主持）|Robotic inspection of tunnel lining defects (Project lead)",
         "202210147013",
-        "**项目负责人**，负责技术路线、系统模块划分、项目申报与结题。|**Project lead** responsible for system design, project planning and final reporting."
+        "负责技术路线制定、系统模块划分、项目申报与结题。|Defined the technical approach and system modules, prepared the proposal and completed the final report."
       ],
       [
         "sub",
@@ -498,7 +498,8 @@ const profile = {
         "ref",
         "Zhu L, **Tian R Z**, Guo J C, Li J H, Liu W, Zhao G Y. Computer vision-based real-time tracking and virtual simulation of construction behavior. *Journal of Southeast University (English Edition)*, 2025, 41(4): 446–456.",
         "",
-        "https://doi.org/10.3969/j.issn.1003-7985.2025.04.006"
+        "https://openurl.ebsco.com/contentitem/doi%3A10.3969%252Fj.issn.1003-7985.2025.04.006",
+        "10.3969/j.issn.1003-7985.2025.04.006"
       ],
       [
         "ref",
@@ -538,7 +539,8 @@ const profile = {
         "ref",
         "**田芮竹**. 五跨中承式双飘带外张拱桥设计. *城市道桥与防洪*, 2023(4): 127–130.",
         "",
-        "https://doi.org/10.16799/j.cnki.csdqyfh.2023.04.034"
+        "https://csdqyfh.ijournals.cn/csdqyfh/article/abstract/220732",
+        "10.16799/j.cnki.csdqyfh.2023.04.034"
       ]
     ],
     [
@@ -773,7 +775,7 @@ function orderedRows(rows,sortByDate=true){
    while(i<rows.length&&rows[i][0]==='ref')i++
    const refs=rows.slice(start,i)
    if(sortByDate)refs.sort((a,b)=>refDate(b).localeCompare(refDate(a)))
-   refs.forEach((row,j)=>result.push([row[0],row[1],row[2],refs.length-j,row[3]]))
+   refs.forEach((row,j)=>result.push([row[0],row[1],row[2],refs.length-j,...row.slice(3)]))
  }
  return result
 }
@@ -836,10 +838,12 @@ function renderRows(section,rows){
      }else rich(text,a)
      if(b)rich(el('span','av-status',text),b)
      if(d&&/^https:\/\//i.test(d)){
-       const link=el('a','av-doi',text,d.includes('doi.org/')?'DOI':tr('期刊原文','Journal'))
+       const doi=d.match(/^https:\/\/doi\.org\/(.+)$/i)?.[1]||rest[0]
+       const link=el('a','av-doi',text,tr('论文详情','Article details'))
        link.href=d
        link.rel='noopener noreferrer'
        link.target='_blank'
+       if(doi)link.title='DOI: '+doi
        link.setAttribute('aria-label',link.textContent+' · '+a.slice(0,80).replaceAll('*',''))
      }
    }
@@ -868,15 +872,43 @@ function opened(value){
 function remember(){
  window.openai?.setWidgetState?.({modelContent:null,privateContent:{lang,active}})?.catch(()=>{})
 }
-function go(index,delta=0){
+let frame=null
+const reduced=window.matchMedia('(prefers-reduced-motion: reduce)')
+function stopScroll(){
+ if(frame!==null)cancelAnimationFrame(frame)
+ frame=null
+}
+function go(index,delta=0,animate=true){
+ stopScroll()
  opened(false)
- box.scrollTop=index===0?Math.max(0,delta):offset(sections[index])-bar()-18+delta
- pinned=box.scrollTop
  mark(index)
+ const from=box.scrollTop
+ const target=(index===0?0:offset(sections[index])-bar()-18)+delta
+ const to=Math.max(0,Math.min(target,box.scrollHeight-box.clientHeight))
+ const distance=to-from
+ const finish=()=>{
+   frame=null
+   box.scrollTop=to
+   pinned=box.scrollTop
+ }
+ if(!animate||reduced.matches||Math.abs(distance)<2)return finish()
+ pinned=null
+ const duration=Math.min(440,240+Math.abs(distance)*.07)
+ let elapsed=0,previous=performance.now()
+ function step(now){
+   // Avoid a large jump if the browser stalls while painting the first frame.
+   elapsed+=Math.min(40,Math.max(0,now-previous))
+   previous=now
+   const t=elapsed/duration
+   if(t>=1||reduced.matches)return finish()
+   box.scrollTop=from+distance*(1-Math.cos(Math.PI*t))/2
+   frame=requestAnimationFrame(step)
+ }
+ frame=requestAnimationFrame(step)
 }
 function render(next,index=active,keep=true){
  const expanded=new Set([...content.querySelectorAll('details[open]')].map(n=>n.id))
- const delta=keep&&sections.length?(index?box.scrollTop-offset(sections[index])+bar()+18:box.scrollTop):0
+ const delta=keep&&frame===null&&sections.length?(index?box.scrollTop-offset(sections[index])+bar()+18:box.scrollTop):0
  lang=next
  root.lang=tr('zh-CN','en')
  find('#av-site').textContent=tr('个人学术主页','Academic Profile')
@@ -913,10 +945,18 @@ function render(next,index=active,keep=true){
  el('span','',end,person.name[lang] + '　·　' + find('#av-site').textContent)
  el('button','',end,tr('返回顶部 ↑','Back to top ↑')).onclick=()=>{go(0);remember()}
  content.querySelectorAll('details').forEach(n=>{n.open=expanded.has(n.id)})
- go(index,delta)
+ go(index,delta,false)
 }
+box.addEventListener('wheel',stopScroll,{passive:true})
+box.addEventListener('pointerdown',e=>{
+ if(!e.target.closest('button'))stopScroll()
+})
+root.addEventListener('keydown',e=>{
+ if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' ','Escape'].includes(e.key))stopScroll()
+})
 box.addEventListener('scroll',()=>{
  if(nav.classList.contains('av-open'))nav.style.top=box.scrollTop+bar()+'px'
+ if(frame!==null)return
  if(pinned!==null&&Math.abs(pinned-box.scrollTop)<1)return
  pinned=null
  let n=0
@@ -937,7 +977,7 @@ function restore(snapshot){
 restore(window.openai?.widgetState)
 window.addEventListener('openai:set_globals',event=>{
  const state=event.detail?.globals?.widgetState
- if(state)restore(state)
+ if(state&&(state.privateContent?.lang!==lang||state.privateContent?.active!==active))restore(state)
 })
 if(globalThis.Tweak){
  const design={photo:132,gap:36}
